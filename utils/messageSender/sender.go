@@ -105,7 +105,7 @@ func SendTextMessage(message string, title string) error {
 	return err
 }
 func SendEvent(event models.EventMessage) error {
-	// Node transitions are recorded at detection time, before notification filtering.
+	// Node transitions are recorded by the notifier using the per-node notification switches.
 	switch event.Event {
 	case "Alert", "Expire", "Renew", "Login", "Traffic", "DReport", "WReport", "MReport":
 		eventlog.Record(event)

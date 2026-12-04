@@ -43,10 +43,19 @@ func CheckCnBlocked() {
 		log.Printf("Failed to load clients for cn-blocked notification: %v", err)
 		return
 	}
+	// 读不到逐节点开关时照常全发（零值即全部通知）：宁可多一条，也别把真被墙漏掉。
+	switches, switchErr := nodenotify.LoadCnBlockedSwitches()
+	if switchErr != nil {
+		log.Printf("Failed to load per-node cn-blocked notification switches: %v", switchErr)
+	}
+
 	byUUID := make(map[string]models.Client, len(all))
 	for _, c := range all {
-		byUUID[c.UUID] = c
+		if !switches.Muted(c.UUID) {
+			byUUID[c.UUID] = c
+		}
 	}
+
 	for _, group := range []struct {
 		kind string
 		ids  []string
@@ -54,7 +63,7 @@ func CheckCnBlocked() {
 		{messageevent.CnBlocked, changes.Blocked}, {messageevent.CnUnblocked, changes.Recovered}, {messageevent.CnBlockedOffline, changes.Offline},
 	} {
 		for _, uuid := range group.ids {
-			if client, ok := byUUID[uuid]; ok {
+			if client, ok := byUUID[uuid]; ok && switchErr == nil {
 				eventlog.NodeChange(group.kind, client)
 			}
 		}
@@ -71,18 +80,6 @@ func CheckCnBlocked() {
 	cnEnabled, _ := cfg[config.CnBlockedNotificationEnabledKey].(bool)
 	if !enabled || !cnEnabled {
 		return
-	}
-
-	// 读不到逐节点开关时照常全发（零值即全部通知）：宁可多一条，也别把真被墙漏掉。
-	switches, err := nodenotify.LoadCnBlockedSwitches()
-	if err != nil {
-		log.Printf("Failed to load per-node cn-blocked notification switches: %v", err)
-	}
-
-	for _, c := range all {
-		if switches.Muted(c.UUID) {
-			delete(byUUID, c.UUID)
-		}
 	}
 
 	sendCnBlockEvent(messageevent.CnBlocked, "🚧", changes.Blocked, byUUID)

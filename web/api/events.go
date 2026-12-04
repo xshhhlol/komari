@@ -5,13 +5,16 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"net/http"
-"os"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/komari-monitor/komari/database/dbcore"
 	"github.com/komari-monitor/komari/database/models"
+	messageevent "github.com/komari-monitor/komari/database/models/messageEvent"
+	"github.com/komari-monitor/komari/database/nodenotify"
+	"gorm.io/gorm"
 )
 
 const EventFeedPath = "/api/events"
@@ -36,8 +39,8 @@ func ReadEvents(c *gin.Context) {
 		RespondError(c, http.StatusBadRequest, "Invalid after_id or limit (1-500)")
 		return
 	}
-	rows := []models.HistoryEvent{}
-	if err := dbcore.GetDBInstance().WithContext(c.Request.Context()).Where("id > ?", after).Order("id ASC").Limit(limit + 1).Find(&rows).Error; err != nil {
+	rows, err := visibleEventRows(dbcore.GetDBInstance().WithContext(c.Request.Context()), after, limit+1, nodenotify.LoadDefaults())
+	if err != nil {
 		RespondError(c, http.StatusInternalServerError, "Event history unavailable")
 		return
 	}
@@ -49,4 +52,16 @@ func ReadEvents(c *gin.Context) {
 		after = rows[len(rows)-1].ID
 	}
 	c.JSON(http.StatusOK, gin.H{"events": rows, "next_after_id": strconv.FormatUint(after, 10), "has_more": more})
+}
+
+func visibleEventRows(db *gorm.DB, after uint64, count int, defaults nodenotify.Defaults) ([]models.HistoryEvent, error) {
+	rows := []models.HistoryEvent{}
+	err := db.Model(&models.HistoryEvent{}).
+		Select("history_events.*").
+		Joins("LEFT JOIN offline_notifications AS n ON n.client = history_events.node_uuid").
+		Where("history_events.id > ?", after).
+		Where("(history_events.type NOT IN ? OR COALESCE(n.enable, ?) = ?)", []string{messageevent.Offline, messageevent.Online}, defaults.OfflineEnabled, true).
+		Where("(history_events.type NOT IN ? OR COALESCE(n.cn_blocked_muted, ?) = ?)", []string{messageevent.CnBlocked, messageevent.CnUnblocked, messageevent.CnBlockedOffline}, !defaults.CnBlockedEnabled, false).
+		Order("history_events.id ASC").Limit(count).Find(&rows).Error
+	return rows, err
 }

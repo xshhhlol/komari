@@ -60,7 +60,7 @@ func OfflineNotification(clientID string, endedConnectionID int64) {
 		return
 	}
 
-	notiConf, enabled := getNotificationConfig(clientID)
+	notiConf, _ := getNotificationConfig(clientID)
 	if notiConf == nil {
 		return
 	}
@@ -104,7 +104,10 @@ func OfflineNotification(clientID string, endedConnectionID int64) {
 		state.pendingOfflineSince = time.Time{}
 		state.isConnExist = false
 
-		eventlog.NodeChange(messageevent.Offline, client)
+		notiConf, enabled := getNotificationConfig(clientID)
+		if notiConf != nil && notiConf.Enable {
+			eventlog.NodeChange(messageevent.Offline, client)
+		}
 		if !enabled {
 			return
 		}
@@ -140,7 +143,7 @@ func OnlineNotification(clientID string, connectionID int64) {
 	}
 	// 上线时检测续费
 	renewal.CheckAndAutoRenewal(client)
-	_, enabled := getNotificationConfig(clientID)
+	notiConf, enabled := getNotificationConfig(clientID)
 
 	state := getOrInitState(clientID)
 
@@ -176,7 +179,9 @@ func OnlineNotification(clientID string, connectionID int64) {
 		state.isConnExist = true
 	}
 
-	eventlog.NodeChange(messageevent.Online, client)
+	if notiConf != nil && notiConf.Enable {
+		eventlog.NodeChange(messageevent.Online, client)
+	}
 	if !enabled {
 		return
 	}
