@@ -3,7 +3,6 @@ package messageSender
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/komari-monitor/komari/database/eventlog"
 	"html"
 	"log"
 	"strings"
@@ -12,7 +11,9 @@ import (
 
 	"github.com/komari-monitor/komari/database"
 	"github.com/komari-monitor/komari/database/auditlog"
+	"github.com/komari-monitor/komari/database/eventlog"
 	"github.com/komari-monitor/komari/database/models"
+	messageevent "github.com/komari-monitor/komari/database/models/messageEvent"
 	"github.com/komari-monitor/komari/pkg/config"
 	"github.com/komari-monitor/komari/utils/messageSender/factory"
 )
@@ -105,6 +106,12 @@ func SendTextMessage(message string, title string) error {
 	return err
 }
 func SendEvent(event models.EventMessage) error {
+	if event.Event == messageevent.Expire {
+		enabled, err := config.GetAs[bool](config.ExpireNotificationEnabledKey)
+		if err != nil || !enabled {
+			return err
+		}
+	}
 	// Node transitions are recorded by the notifier using the per-node notification switches.
 	switch event.Event {
 	case "Alert", "Expire", "Renew", "Login", "Traffic", "DReport", "WReport", "MReport":

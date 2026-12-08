@@ -14,6 +14,7 @@ import (
 	"github.com/komari-monitor/komari/database/models"
 	messageevent "github.com/komari-monitor/komari/database/models/messageEvent"
 	"github.com/komari-monitor/komari/database/nodenotify"
+	"github.com/komari-monitor/komari/pkg/config"
 	"gorm.io/gorm"
 )
 
@@ -56,10 +57,12 @@ func ReadEvents(c *gin.Context) {
 
 func visibleEventRows(db *gorm.DB, after uint64, count int, defaults nodenotify.Defaults) ([]models.HistoryEvent, error) {
 	rows := []models.HistoryEvent{}
+	expireEnabled := db.Model(&config.ConfigItem{}).Select("1").Where("key = ? AND value = ?", config.ExpireNotificationEnabledKey, "true")
 	err := db.Model(&models.HistoryEvent{}).
 		Select("history_events.*").
 		Joins("LEFT JOIN offline_notifications AS n ON n.client = history_events.node_uuid").
 		Where("history_events.id > ?", after).
+		Where("(history_events.type <> ? OR EXISTS (?))", messageevent.Expire, expireEnabled).
 		Where("(history_events.type NOT IN ? OR COALESCE(n.enable, ?) = ?)", []string{messageevent.Offline, messageevent.Online}, defaults.OfflineEnabled, true).
 		Where("(history_events.type NOT IN ? OR COALESCE(n.cn_blocked_muted, ?) = ?)", []string{messageevent.CnBlocked, messageevent.CnUnblocked, messageevent.CnBlockedOffline}, !defaults.CnBlockedEnabled, false).
 		Order("history_events.id ASC").Limit(count).Find(&rows).Error
