@@ -13,6 +13,7 @@ import (
 	"github.com/komari-monitor/komari/database/traffic"
 	"github.com/komari-monitor/komari/utils"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/google/uuid"
 )
@@ -26,7 +27,7 @@ func DeleteClient(clientUuid string) error {
 	return traffic.Forget(clientUuid)
 }
 
-func SaveClientInfo(update map[string]interface{}) error {
+func SaveClientInfo(update map[string]interface{}, ipFromConnection bool) error {
 	db := dbcore.GetDBInstance()
 	clientUUID, ok := update["uuid"].(string)
 	if !ok || clientUUID == "" {
@@ -114,6 +115,17 @@ func SaveClientInfo(update map[string]interface{}) error {
 
 	if err := verify(update); err != nil {
 		return err
+	}
+
+	if ipFromConnection {
+		// 仅当节点还没有任何 IP 时，用连接来源和对应地区初始化。
+		// 在同一条 UPDATE 内判断，避免迟到的空上报覆盖并发写入的真实 IP。
+		const initialIP = "CASE WHEN COALESCE(ipv4, '') = '' AND COALESCE(ipv6, '') = '' THEN ? ELSE ? END"
+		for _, key := range []string{"ipv4", "ipv6", "region"} {
+			if value, ok := update[key]; ok {
+				update[key] = gorm.Expr(initialIP, value, clause.Column{Name: key})
+			}
+		}
 	}
 
 	err := db.Model(&models.Client{}).Where("uuid = ?", clientUUID).Updates(update).Error
